@@ -2,6 +2,7 @@ package org.traccar.client
 
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.ObjCSignatureOverride
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -15,6 +16,8 @@ import platform.CoreLocation.CLLocationCoordinate2DMake
 import platform.CoreLocation.CLLocationManager
 import platform.CoreLocation.CLLocationManagerDelegateProtocol
 import platform.CoreLocation.CLRegion
+import platform.CoreLocation.CLRegionState
+import platform.CoreLocation.CLRegionState.CLRegionStateOutside
 import platform.CoreLocation.kCLAuthorizationStatusAuthorizedAlways
 import platform.Foundation.NSError
 import platform.darwin.NSObject
@@ -58,12 +61,34 @@ class RegionDetector(
     @OptIn(ExperimentalForeignApi::class)
     private fun register(latitude: Double, longitude: Double, radius: Int) {
         val newDelegate = object : NSObject(), CLLocationManagerDelegateProtocol {
-            override fun locationManager(manager: CLLocationManager, didExitRegion: CLRegion) {
-                if (didExitRegion.identifier == REGION_ID) {
-                    Log.log("Region exit")
-                    scope.launch { signals.emit(Signal.StationaryExit) }
+            @ObjCSignatureOverride
+            override fun locationManager(manager: CLLocationManager, didStartMonitoringForRegion: CLRegion) {
+                if (didStartMonitoringForRegion.identifier == REGION_ID) {
+                    manager.requestStateForRegion(didStartMonitoringForRegion)
                 }
             }
+
+            override fun locationManager(
+                manager: CLLocationManager,
+                didDetermineState: CLRegionState,
+                forRegion: CLRegion,
+            ) {
+                if (didDetermineState == CLRegionStateOutside) {
+                    resume(forRegion)
+                }
+            }
+
+            @ObjCSignatureOverride
+            override fun locationManager(manager: CLLocationManager, didExitRegion: CLRegion) {
+                resume(didExitRegion)
+            }
+
+            private fun resume(region: CLRegion) {
+                if (region.identifier != REGION_ID) return
+                Log.log("Region outside: resuming")
+                scope.launch { signals.emit(Signal.StationaryExit) }
+            }
+
             override fun locationManager(manager: CLLocationManager, didFailWithError: NSError) {}
         }
         delegate = newDelegate
