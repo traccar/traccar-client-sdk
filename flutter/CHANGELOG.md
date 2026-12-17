@@ -1,3 +1,7 @@
+## 1.1.5
+
+* Fix iOS tracking recovery outside geofence
+
 ## 1.1.4
 
 * Add support for custom HTTP headers
